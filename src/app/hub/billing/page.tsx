@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { formatMoney } from "@/knowledge/pricing";
 import { requireClientActor } from "@/lib/session";
 import { getClientBilling } from "@/server/portal";
+import { PlanItems } from "@/components/plan-items";
 
 export const metadata = { title: "Billing" };
 
@@ -34,14 +35,17 @@ export default async function BillingPage() {
           <CardTitle>Your monthly plan</CardTitle>
           <ul className="space-y-3">
             {b.subscriptions.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-medium">{s.title}</p>
-                  <p className="text-sm text-muted">
-                    {formatMoney(s.amount, s.currency)} a month + GST · next invoice {formatDate(s.nextInvoiceAt)}
-                  </p>
+              <li key={s.id}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-medium">{s.title}</p>
+                    <p className="text-sm text-muted">
+                      {formatMoney(s.amount, s.currency)} a month + GST · next invoice {formatDate(s.nextInvoiceAt)}
+                    </p>
+                  </div>
+                  <StatusBadge status={s.status} />
                 </div>
-                <StatusBadge status={s.status} />
+                <PlanItems items={s.items} currency={s.currency} total={s.amount} />
               </li>
             ))}
           </ul>

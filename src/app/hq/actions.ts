@@ -40,6 +40,7 @@ import { createPost } from "@/server/growth";
 import {
   createManualInvoice,
   createSubscription,
+  setSubscriptionItems,
   draftDueRetainerInvoices,
   logTime,
   recordPayment,
@@ -374,9 +375,14 @@ export async function createSubscriptionAction(target: { orgId: string; projectI
         ...target,
         ...(formText(formData, ["title", "amount", "currency"]) as { title: string; amount: string; currency: "INR" | "USD" }),
         startsAt: String(formData.get("startsAt") || "") || undefined,
+        items: String(formData.get("items") ?? ""),
       }),
     "Monthly plan added.",
   );
+}
+
+export async function setSubscriptionItemsAction(subscriptionId: string, _prev: ActionState, formData: FormData) {
+  return run(({ db, actor }) => setSubscriptionItems(db, actor, subscriptionId, String(formData.get("items") ?? "")), "Services saved.");
 }
 
 export async function setSubscriptionStatusAction(subscriptionId: string, status: "active" | "paused" | "cancelled") {

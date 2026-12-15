@@ -79,11 +79,35 @@ export function InvoiceDocument({
           </tr>
         </thead>
         <tbody className="[&_td]:py-2">
-          <tr className="border-b border-line">
-            <td>{i.title}</td>
-            {i.taxRate > 0 && <td>{SAC}</td>}
-            <td className="text-right">{formatMoney(i.subtotal, i.currency)}</td>
-          </tr>
+          {i.items.length === 0 ? (
+            <tr className="border-b border-line">
+              <td>{i.title}</td>
+              {i.taxRate > 0 && <td>{SAC}</td>}
+              <td className="text-right">{formatMoney(i.subtotal, i.currency)}</td>
+            </tr>
+          ) : (
+            <>
+              <tr>
+                <td colSpan={i.taxRate > 0 ? 3 : 2} className="font-medium">
+                  {i.title}
+                </td>
+              </tr>
+              {i.items.map((item, n) => (
+                <tr key={n} className="border-b border-line align-top">
+                  <td className="pl-3">
+                    {item.name}
+                    {item.detail && <span className="block text-muted">{item.detail}</span>}
+                  </td>
+                  {i.taxRate > 0 && <td>{SAC}</td>}
+                  <td className="text-right whitespace-nowrap">{item.amount === 0 ? "Free" : formatMoney(item.amount, i.currency)}</td>
+                </tr>
+              ))}
+              <tr className="border-b border-line">
+                <td colSpan={i.taxRate > 0 ? 2 : 1}>Subtotal</td>
+                <td className="text-right">{formatMoney(i.subtotal, i.currency)}</td>
+              </tr>
+            </>
+          )}
           {taxes.map((t) => (
             <tr key={t.label} className="text-muted">
               <td colSpan={i.taxRate > 0 ? 2 : 1}>{t.label}</td>

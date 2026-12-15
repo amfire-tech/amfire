@@ -439,6 +439,15 @@ export const invoiceStatus = appSchema.enum("invoice_status", ["draft", "sent", 
 export const paymentMethod = appSchema.enum("payment_method", ["upi", "bank_transfer", "card", "cash", "razorpay", "other"]);
 export const subscriptionStatus = appSchema.enum("subscription_status", ["active", "paused", "cancelled"]);
 
+/** One service inside a monthly plan, so the client sees what they pay for. */
+export type PlanItem = {
+  name: string;
+  /** What the service covers, e.g. "8 posts a month". */
+  detail?: string;
+  /** Monthly amount in minor units. Zero shows as "Free". */
+  amount: number;
+};
+
 /** Monthly retainers (Operate plans). The source of MRR. */
 export const subscriptions = appSchema.table("subscriptions", {
   id: id(),
@@ -448,6 +457,8 @@ export const subscriptions = appSchema.table("subscriptions", {
   /** Monthly amount before tax, in minor units. */
   amount: integer("amount").notNull(),
   currency: text("currency").notNull(),
+  /** The services the plan is made of; their amounts add up to `amount`. Empty for a plain plan. */
+  items: jsonb("items").$type<PlanItem[]>().notNull().default([]),
   status: subscriptionStatus("status").notNull().default("active"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   nextInvoiceAt: timestamp("next_invoice_at", { withTimezone: true }).notNull(),
@@ -469,6 +480,8 @@ export const invoices = appSchema.table(
     title: text("title").notNull(),
     currency: text("currency").notNull(),
     subtotal: integer("subtotal").notNull(),
+    /** The plan's services at the time of the invoice, shown as its lines. Empty means one line: the title. */
+    items: jsonb("items").$type<PlanItem[]>().notNull().default([]),
     /** GST in basis points: 1800 = 18%. Zero for clients billed in US dollars. */
     taxRate: integer("tax_rate").notNull().default(0),
     tax: integer("tax").notNull().default(0),

@@ -1,0 +1,81 @@
+// Monthly plans broken into services: the client's cart, and the invoices drafted from it.
+
+import assert from "node:assert/strict";
+import { before, describe, test } from "node:test";
+import { eq } from "drizzle-orm";
+import { openPglite, type DB } from "@/db";
+import { invoices, organizations, subscriptions, users } from "@/db/schema";
+import { loadActor, type Actor } from "@/server/access";
+import { bootstrap, DEFAULT_OWNER_EMAIL } from "@/server/bootstrap";
+import { MoneyError, createSubscription, draftDueRetainerInvoices, parsePlanItems, planItemsText, setSubscriptionItems } from "@/server/money";
+
+let db: DB;
+let owner: Actor;
+let orgId: string;
+
+const SERVICES = `Performance marketing | Google + Meta ads | 8000
+Video editing | 6-8 reels | 5,000
+Social media | 8 posts | ₹5000
+Design | No limit, fair use | 5000
+Tech support for marketing | Landing pages | free`;
+
+before(async () => {
+  db = await openPglite();
+  await bootstrap(db);
+  const [u] = await db.select().from(users).where(eq(users.email, DEFAULT_OWNER_EMAIL));
+  owner = await loadActor(db, u);
+  const [org] = await db.insert(organizations).values({ name: "Test School Co", kind: "client" }).returning();
+  orgId = org.id;
+});
+
+describe("plan services", () => {
+  test("reads one service per line, with free ones at zero", () => {
+    const items = parsePlanItems(SERVICES);
+    assert.equal(items.length, 5);
+    assert.deepEqual(items[0], { name: "Performance marketing", detail: "Google + Meta ads", amount: 8000_00 });
+    assert.equal(items[1].amount, 5000_00);
+    assert.equal(items[2].amount, 5000_00);
+    assert.equal(items[4].amount, 0);
+    assert.deepEqual(parsePlanItems(planItemsText(items)), items.map((i) => ({ ...i, amount: i.amount })));
+    assert.deepEqual(parsePlanItems("Design | 5000"), [{ name: "Design", detail: undefined, amount: 5000_00 }]);
+  });
+
+  test("rejects lines it can't read", () => {
+    assert.throws(() => parsePlanItems("Just a name"), MoneyError);
+    assert.throws(() => parsePlanItems("Design | lots"), MoneyError);
+  });
+
+  test("a plan costs what its services add up to, and its invoice lists them", async () => {
+    const sub = await createSubscription(db, owner, {
+      orgId,
+      title: "Growth plan",
+      currency: "INR",
+      items: SERVICES,
+      startsAt: new Date(Date.now() - 60_000),
+    });
+    assert.equal(sub.amount, 23_000_00);
+    assert.equal(sub.items.length, 5);
+
+    await assert.rejects(
+      createSubscription(db, owner, { orgId, title: "Wrong total", amount: 20000, currency: "INR", items: SERVICES }),
+      MoneyError,
+    );
+
+    await draftDueRetainerInvoices(db);
+    const [inv] = await db.select().from(invoices).where(eq(invoices.subscriptionId, sub.id));
+    assert.equal(inv.subtotal, 23_000_00);
+    assert.equal(inv.items.length, 5);
+
+    const changed = await setSubscriptionItems(db, owner, sub.id, "Performance marketing | 10000\nDesign | 5000");
+    assert.equal(changed.amount, 15_000_00);
+    const [stored] = await db.select().from(subscriptions).where(eq(subscriptions.id, sub.id));
+    assert.equal(stored.items.length, 2);
+  });
+
+  test("a plain plan still needs an amount", async () => {
+    await assert.rejects(createSubscription(db, owner, { orgId, title: "No amount", currency: "INR" }), MoneyError);
+    const plain = await createSubscription(db, owner, { orgId, title: "Plain plan", amount: 10000, currency: "INR" });
+    assert.equal(plain.amount, 10_000_00);
+    assert.deepEqual(plain.items, []);
+  });
+});

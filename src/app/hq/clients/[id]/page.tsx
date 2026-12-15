@@ -9,10 +9,13 @@ import { isUuid } from "@/lib/ids";
 import { requireStaffActor } from "@/lib/session";
 import { clientDeletionImpact, listClientLogins } from "@/server/clients";
 import { getClientAccount } from "@/server/crm";
+import { planItemsText } from "@/server/money";
+import { PlanItems } from "@/components/plan-items";
 import {
   createInvoiceAction,
   createSubscriptionAction,
   deleteClientAction,
+  setSubscriptionItemsAction,
   setSubscriptionStatusAction,
   updateBillingAction,
 } from "../../actions";
@@ -22,6 +25,8 @@ import { ConversationsCard, DossierCard } from "../../crm-panels";
 import { InvoiceList } from "../../money/invoice-list";
 
 export const metadata = { title: "Client" };
+
+const SERVICES_HINT = "One per line: Name | what it covers | amount. Use 0 for a free service. The client sees this list.";
 
 export default async function ClientPage({ params }: PageProps<"/hq/clients/[id]">) {
   const { id } = await params;
@@ -136,6 +141,19 @@ export default async function ClientPage({ params }: PageProps<"/hq/clients/[id]
                     </div>
                     <StatusBadge status={s.status} />
                   </div>
+                  <PlanItems items={s.items} currency={s.currency} total={s.amount} />
+                  {s.status !== "cancelled" && (
+                    <details className="mt-2 text-sm">
+                      <summary className="cursor-pointer text-muted">{s.items.length ? "Change services" : "Break into services"}</summary>
+                      <div className="mt-2">
+                        <ActionForm action={setSubscriptionItemsAction.bind(null, s.id)} submitLabel="Save services" size="sm">
+                          <Field label="Services" htmlFor={`items-${s.id}`} hint={SERVICES_HINT}>
+                            <textarea id={`items-${s.id}`} name="items" rows={6} defaultValue={planItemsText(s.items)} className={inputClass} />
+                          </Field>
+                        </ActionForm>
+                      </div>
+                    </details>
+                  )}
                   <div className="mt-2 flex gap-2">
                     {s.status === "active" && (
                       <ActionForm action={setSubscriptionStatusAction.bind(null, s.id, "paused")} submitLabel="Pause" size="sm" variant="ghost" />
@@ -159,8 +177,8 @@ export default async function ClientPage({ params }: PageProps<"/hq/clients/[id]
                   <input id="sub-title" name="title" required defaultValue={`${a.org.name} — Operate plan`} className={inputClass} />
                 </Field>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Field label="Monthly amount" htmlFor="sub-amount" hint="Before GST">
-                    <input id="sub-amount" name="amount" type="number" min={1} required className={inputClass} />
+                  <Field label="Monthly amount" htmlFor="sub-amount" hint="Blank = the services' total">
+                    <input id="sub-amount" name="amount" type="number" min={1} className={inputClass} />
                   </Field>
                   <Field label="Currency" htmlFor="sub-currency">
                     <select id="sub-currency" name="currency" defaultValue={currency} className={inputClass}>
@@ -172,6 +190,9 @@ export default async function ClientPage({ params }: PageProps<"/hq/clients/[id]
                     <input id="sub-start" name="startsAt" type="date" className={inputClass} />
                   </Field>
                 </div>
+                <Field label="Services" htmlFor="sub-items" optional hint={SERVICES_HINT}>
+                  <textarea id="sub-items" name="items" rows={6} className={inputClass} />
+                </Field>
               </ActionForm>
             </div>
           </details>

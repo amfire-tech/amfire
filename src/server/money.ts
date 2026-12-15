@@ -19,6 +19,7 @@ import {
   subscriptions,
   timeEntries,
   type Invoice,
+  type PlanItem,
   type Subscription,
 } from "@/db/schema";
 import { assertClientOrg, assertOwner, assertStaff, type Actor } from "./access";
@@ -288,19 +289,64 @@ export async function recordPastPayment(
 
 // --- Retainers -------------------------------------------------------------------
 
+/**
+ * Reads a plan's services, one per line: `Name | what it covers | amount`.
+ * The middle part is optional; an amount of 0 or "free" makes the service free. Amounts are in major units.
+ */
+export function parsePlanItems(text: string): PlanItem[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split("|").map((p) => p.trim());
+      if (parts.length < 2) throw new MoneyError(`Write "${line}" as: Name | what it covers | amount.`);
+      const name = parts[0];
+      const rawAmount = parts[parts.length - 1];
+      const detail = parts.slice(1, -1).join(" | ") || undefined;
+      const amount = /^free$/i.test(rawAmount) ? 0 : Number(rawAmount.replace(/[₹$,\s]/g, ""));
+      if (!name) throw new MoneyError(`Give the service on "${line}" a name.`);
+      if (!Number.isFinite(amount) || amount < 0) throw new MoneyError(`"${rawAmount}" isn't an amount. Use a number, or 0 for free.`);
+      return { name, detail, amount: Math.round(amount * 100) };
+    });
+}
+
+/** Writes services back as the lines `parsePlanItems` reads, for editing. */
+export function planItemsText(items: PlanItem[]) {
+  return items.map((i) => [i.name, i.detail, i.amount / 100].filter((p) => p !== undefined && p !== "").join(" | ")).join("\n");
+}
+
 export const SubscriptionInput = z.object({
   orgId: z.uuid(),
   projectId: z.uuid().optional(),
   title: z.string().trim().min(3).max(200),
-  amount: z.coerce.number().int().positive("Enter the monthly amount."),
+  /** Optional when services are given: the plan then costs what they add up to. */
+  amount: z.preprocess((v) => (v === "" || v == null ? undefined : v), z.coerce.number().int().positive("Enter the monthly amount.").optional()),
   currency: z.enum(["INR", "USD"]),
   startsAt: z.coerce.date().optional(),
+  /** The services, as lines `parsePlanItems` reads. */
+  items: z.string().optional(),
 });
+
+/** The plan's monthly amount in minor units, checked against its services. */
+function planAmount(amount: number | undefined, items: PlanItem[]) {
+  const total = items.reduce((t, i) => t + i.amount, 0);
+  if (amount === undefined) {
+    if (total <= 0) throw new MoneyError("Enter the monthly amount, or services that add up to it.");
+    return total;
+  }
+  if (items.length && total !== amount * 100) {
+    throw new MoneyError(`The services add up to ${total / 100}, not the monthly amount of ${amount}. Make them match.`);
+  }
+  return amount * 100;
+}
 
 /** A monthly plan; `amount` in major units. The first invoice is due on the start date. */
 export async function createSubscription(db: DB, actor: Actor | null, input: z.input<typeof SubscriptionInput>) {
   assertOwner(actor);
   const data = SubscriptionInput.parse(input);
+  const items = parsePlanItems(data.items ?? "");
+  const amount = planAmount(data.amount, items);
   const start = data.startsAt ?? new Date();
   const [sub] = await db
     .insert(subscriptions)
@@ -308,13 +354,33 @@ export async function createSubscription(db: DB, actor: Actor | null, input: z.i
       orgId: data.orgId,
       projectId: data.projectId ?? null,
       title: data.title,
-      amount: data.amount * 100,
+      amount,
       currency: data.currency,
+      items,
       startedAt: start,
       nextInvoiceAt: start,
     })
     .returning();
   await audit(db, { actorId: actor.userId, orgId: sub.orgId, action: "subscription.created", subjectType: "subscription", subjectId: sub.id });
+  return sub;
+}
+
+/** Replaces a plan's services; the plan then costs what they add up to. Later invoices use the new list. */
+export async function setSubscriptionItems(db: DB, actor: Actor | null, subscriptionId: string, itemsText: string) {
+  assertOwner(actor);
+  const items = parsePlanItems(itemsText);
+  const [current] = await db.select().from(subscriptions).where(eq(subscriptions.id, subscriptionId));
+  if (!current) throw new MoneyError("Plan not found.");
+  const amount = items.length ? planAmount(undefined, items) : current.amount;
+  const [sub] = await db.update(subscriptions).set({ items, amount }).where(eq(subscriptions.id, subscriptionId)).returning();
+  await audit(db, {
+    actorId: actor.userId,
+    orgId: sub.orgId,
+    action: "subscription.items_changed",
+    subjectType: "subscription",
+    subjectId: sub.id,
+    data: { from: current.amount, to: sub.amount },
+  });
   return sub;
 }
 
@@ -361,6 +427,7 @@ export async function draftDueRetainerInvoices(db: DB, now = new Date()) {
           number: await nextInvoiceNumber(tx, now),
           title: `${sub.title} — ${period}`,
           currency: sub.currency,
+          items: sub.items,
           ...invoiceAmounts(sub.amount, sub.currency),
         })
         .returning();

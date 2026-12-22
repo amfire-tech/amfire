@@ -7,7 +7,7 @@ import { openPglite, type DB } from "@/db";
 import { invoices, organizations, subscriptions, users } from "@/db/schema";
 import { loadActor, type Actor } from "@/server/access";
 import { bootstrap, DEFAULT_OWNER_EMAIL } from "@/server/bootstrap";
-import { MoneyError, createSubscription, draftDueRetainerInvoices, parsePlanItems, planItemsText, setSubscriptionItems } from "@/server/money";
+import { MoneyError, createSubscription, draftDueRetainerInvoices, parsePlanItems, planBreakdown, planItemsText, setSubscriptionItems } from "@/server/money";
 
 let db: DB;
 let owner: Actor;
@@ -70,6 +70,30 @@ describe("plan services", () => {
     assert.equal(changed.amount, 15_000_00);
     const [stored] = await db.select().from(subscriptions).where(eq(subscriptions.id, sub.id));
     assert.equal(stored.items.length, 2);
+  });
+
+  test("a special offer comes off the full price, on the plan and its invoice", async () => {
+    const lines = `Social media | 8 posts | 10000
+Video editing | 6-8 reels | 15000
+Design | 10000
+Performance marketing | Google + Meta ads | 15000
+Tech support | free
+Founding partner offer | −₹27,000`;
+    const items = parsePlanItems(lines);
+    assert.equal(items[5].amount, -27_000_00);
+    assert.deepEqual(parsePlanItems(planItemsText(items)), items);
+    const b = planBreakdown(items);
+    assert.deepEqual([b.services.length, b.fullPrice, b.saved, b.savedPercent], [5, 50_000_00, 27_000_00, 54]);
+
+    const sub = await createSubscription(db, owner, { orgId, title: "Offer plan", currency: "INR", items: lines, startsAt: new Date(Date.now() - 60_000) });
+    assert.equal(sub.amount, 23_000_00);
+    await draftDueRetainerInvoices(db);
+    const [inv] = await db.select().from(invoices).where(eq(invoices.subscriptionId, sub.id));
+    assert.equal(inv.subtotal, 23_000_00);
+    assert.equal(inv.items.length, 6);
+
+    await assert.rejects(setSubscriptionItems(db, owner, sub.id, "Design | 5000\nOffer | -5000"), MoneyError);
+    assert.throws(() => parsePlanItems("Design | "), MoneyError);
   });
 
   test("a plain plan still needs an amount", async () => {

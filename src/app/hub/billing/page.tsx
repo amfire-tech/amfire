@@ -40,7 +40,7 @@ export default async function BillingPage() {
                   <div>
                     <p className="font-medium">{s.title}</p>
                     <p className="text-sm text-muted">
-                      {formatMoney(s.amount, s.currency)} a month + GST · next invoice {formatDate(s.nextInvoiceAt)}
+                      {formatMoney(s.amount, s.currency)} a month + GST · started {formatDate(s.startedAt)} · next invoice {formatDate(s.nextInvoiceAt)}
                     </p>
                   </div>
                   <StatusBadge status={s.status} />

@@ -1,7 +1,7 @@
 import type { Invoice, Organization } from "@/db/schema";
 import { site } from "@/config/site";
 import { formatMoney } from "@/knowledge/pricing";
-import { gstSplit } from "@/server/money";
+import { gstSplit, planBreakdown } from "@/server/money";
 import { Card, InvoiceBadge, Logo, formatDate } from "./ui";
 
 /** IT design and development services; override with AMFIRE_SAC. */
@@ -25,6 +25,7 @@ export function InvoiceDocument({
   const legalName = process.env.AMFIRE_LEGAL_NAME ?? "amfire";
   const address = process.env.AMFIRE_ADDRESS?.replace(/\\n/g, "\n");
   const taxes = gstSplit(i);
+  const plan = planBreakdown(i.items);
   const kind = i.isRecord ? "Payment record" : i.taxRate ? "Tax invoice" : "Invoice";
   return (
     <Card className="print:p-0 print:shadow-none print:ring-0">
@@ -92,7 +93,7 @@ export function InvoiceDocument({
                   {i.title}
                 </td>
               </tr>
-              {i.items.map((item, n) => (
+              {plan.services.map((item, n) => (
                 <tr key={n} className="border-b border-line align-top">
                   <td className="pl-3">
                     {item.name}
@@ -100,6 +101,21 @@ export function InvoiceDocument({
                   </td>
                   {i.taxRate > 0 && <td>{SAC}</td>}
                   <td className="text-right whitespace-nowrap">{item.amount === 0 ? "Free" : formatMoney(item.amount, i.currency)}</td>
+                </tr>
+              ))}
+              {plan.discounts.length > 0 && (
+                <tr className="border-b border-line font-medium">
+                  <td colSpan={i.taxRate > 0 ? 2 : 1}>Full price</td>
+                  <td className="text-right whitespace-nowrap">{formatMoney(plan.fullPrice, i.currency)}</td>
+                </tr>
+              )}
+              {plan.discounts.map((item, n) => (
+                <tr key={n} className="border-b border-line align-top text-success">
+                  <td colSpan={i.taxRate > 0 ? 2 : 1}>
+                    {item.name}
+                    {item.detail && <span className="block text-muted">{item.detail}</span>}
+                  </td>
+                  <td className="text-right whitespace-nowrap">−{formatMoney(-item.amount, i.currency)}</td>
                 </tr>
               ))}
               <tr className="border-b border-line">

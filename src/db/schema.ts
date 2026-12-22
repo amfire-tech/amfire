@@ -444,7 +444,7 @@ export type PlanItem = {
   name: string;
   /** What the service covers, e.g. "8 posts a month". */
   detail?: string;
-  /** Monthly amount in minor units. Zero shows as "Free". */
+  /** Monthly amount in minor units. Zero shows as "Free"; below zero is a discount off the full price. */
   amount: number;
 };
 

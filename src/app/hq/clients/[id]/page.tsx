@@ -26,7 +26,7 @@ import { InvoiceList } from "../../money/invoice-list";
 
 export const metadata = { title: "Client" };
 
-const SERVICES_HINT = "One per line: Name | what it covers | amount. Use 0 for a free service. The client sees this list.";
+const SERVICES_HINT = "One per line: Name | what it covers | amount. Use 0 for a free service and a minus amount (-5000) for a special offer. The client sees this list.";
 
 export default async function ClientPage({ params }: PageProps<"/hq/clients/[id]">) {
   const { id } = await params;
@@ -136,7 +136,7 @@ export default async function ClientPage({ params }: PageProps<"/hq/clients/[id]
                     <div>
                       <p className="font-medium">{s.title}</p>
                       <p className="text-sm text-muted">
-                        {formatMoney(s.amount, s.currency)} a month · next invoice {formatDate(s.nextInvoiceAt)}
+                        {formatMoney(s.amount, s.currency)} a month · started {formatDate(s.startedAt)} · next invoice {formatDate(s.nextInvoiceAt)}
                       </p>
                     </div>
                     <StatusBadge status={s.status} />

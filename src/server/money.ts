@@ -291,7 +291,8 @@ export async function recordPastPayment(
 
 /**
  * Reads a plan's services, one per line: `Name | what it covers | amount`.
- * The middle part is optional; an amount of 0 or "free" makes the service free. Amounts are in major units.
+ * The middle part is optional; an amount of 0 or "free" makes the service free, and a minus amount is a
+ * discount (a special offer) taken off the services' full price. Amounts are in major units.
  */
 export function parsePlanItems(text: string): PlanItem[] {
   return text
@@ -304,11 +305,20 @@ export function parsePlanItems(text: string): PlanItem[] {
       const name = parts[0];
       const rawAmount = parts[parts.length - 1];
       const detail = parts.slice(1, -1).join(" | ") || undefined;
-      const amount = /^free$/i.test(rawAmount) ? 0 : Number(rawAmount.replace(/[₹$,\s]/g, ""));
+      const amount = /^free$/i.test(rawAmount) ? 0 : Number(rawAmount.replace(/[₹$,\s]/g, "").replace("−", "-"));
       if (!name) throw new MoneyError(`Give the service on "${line}" a name.`);
-      if (!Number.isFinite(amount) || amount < 0) throw new MoneyError(`"${rawAmount}" isn't an amount. Use a number, or 0 for free.`);
+      if (rawAmount === "" || !Number.isFinite(amount)) throw new MoneyError(`"${rawAmount}" isn't an amount. Use a number, 0 for free, or a minus amount for a discount.`);
       return { name, detail, amount: Math.round(amount * 100) };
     });
+}
+
+/** Splits a plan into its services and its discounts, with the full price before them and what they save. */
+export function planBreakdown(items: PlanItem[]) {
+  const services = items.filter((i) => i.amount >= 0);
+  const discounts = items.filter((i) => i.amount < 0);
+  const fullPrice = services.reduce((t, i) => t + i.amount, 0);
+  const saved = -discounts.reduce((t, i) => t + i.amount, 0);
+  return { services, discounts, fullPrice, saved, savedPercent: fullPrice ? Math.round((saved / fullPrice) * 100) : 0 };
 }
 
 /** Writes services back as the lines `parsePlanItems` reads, for editing. */

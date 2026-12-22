@@ -96,6 +96,23 @@ Founding partner offer | −₹27,000`;
     assert.throws(() => parsePlanItems("Design | "), MoneyError);
   });
 
+  test("changing a plan updates its draft invoice but not one already sent", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const sub = await createSubscription(db, owner, { orgId, title: "Changing plan", currency: "INR", items: "Design | 5000", startsAt: new Date(Date.now() - 40 * day) });
+    await draftDueRetainerInvoices(db);
+    const [first] = await db.select().from(invoices).where(eq(invoices.subscriptionId, sub.id));
+    await db.update(invoices).set({ status: "sent" }).where(eq(invoices.id, first.id));
+    await draftDueRetainerInvoices(db);
+
+    await setSubscriptionItems(db, owner, sub.id, "Design | 10000\nOffer | -4000");
+    const after = await db.select().from(invoices).where(eq(invoices.subscriptionId, sub.id));
+    assert.equal(after.length, 2);
+    const sent = after.find((i) => i.id === first.id)!;
+    const draft = after.find((i) => i.id !== first.id)!;
+    assert.deepEqual([sent.subtotal, sent.items.length], [5000_00, 1]);
+    assert.deepEqual([draft.subtotal, draft.items.length, draft.total], [6000_00, 2, 6000_00 + draft.tax]);
+  });
+
   test("a plain plan still needs an amount", async () => {
     await assert.rejects(createSubscription(db, owner, { orgId, title: "No amount", currency: "INR" }), MoneyError);
     const plain = await createSubscription(db, owner, { orgId, title: "Plain plan", amount: 10000, currency: "INR" });

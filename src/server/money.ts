@@ -375,14 +375,24 @@ export async function createSubscription(db: DB, actor: Actor | null, input: z.i
   return sub;
 }
 
-/** Replaces a plan's services; the plan then costs what they add up to. Later invoices use the new list. */
+/**
+ * Replaces a plan's services; the plan then costs what they add up to. Its draft invoices and later ones use
+ * the new list; invoices already sent, paid or void stay as they were.
+ */
 export async function setSubscriptionItems(db: DB, actor: Actor | null, subscriptionId: string, itemsText: string) {
   assertOwner(actor);
   const items = parsePlanItems(itemsText);
   const [current] = await db.select().from(subscriptions).where(eq(subscriptions.id, subscriptionId));
   if (!current) throw new MoneyError("Plan not found.");
   const amount = items.length ? planAmount(undefined, items) : current.amount;
-  const [sub] = await db.update(subscriptions).set({ items, amount }).where(eq(subscriptions.id, subscriptionId)).returning();
+  const sub = await db.transaction(async (tx) => {
+    const [updated] = await tx.update(subscriptions).set({ items, amount }).where(eq(subscriptions.id, subscriptionId)).returning();
+    await tx
+      .update(invoices)
+      .set({ items, ...invoiceAmounts(amount, updated.currency) })
+      .where(and(eq(invoices.subscriptionId, subscriptionId), eq(invoices.status, "draft")));
+    return updated;
+  });
   await audit(db, {
     actorId: actor.userId,
     orgId: sub.orgId,
